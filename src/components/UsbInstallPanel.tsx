@@ -56,11 +56,13 @@ export const UsbInstallPanel: React.FC<UsbInstallPanelProps> = ({
 
   const installCommand =
     osTab === 'windows'
-      ? 'adb devices && .\\gradlew.bat installDebug && adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS'
-      : 'adb devices && ./gradlew installDebug && adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS';
+      ? 'adb devices; gradle installDebug; adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS'
+      : 'adb devices && gradle installDebug && adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS';
 
   const apkOnlyCommand =
-    'adb install -r app-debug.apk && adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS';
+    osTab === 'windows'
+      ? 'adb install -r app-debug.apk; adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS'
+      : 'adb install -r app-debug.apk && adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS';
 
   const handleCopy = async (key: string, text: string) => {
     try {
