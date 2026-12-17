@@ -177,13 +177,12 @@ object SampleRateDecoder {
                 continue
             }
 
-            // Unknown higher OEM bit: preserve raw bitmask and order strictly higher than lower bits
-            val syntheticHz = 768_000 + bitIndex * 1000
+            // Undocumented vendor bit: preserve raw bitmask and rank above standard rates without inventing Hz
             result.add(
                 SampleRateCapability(
                     bitmask = singleBit,
-                    hz = syntheticHz,
-                    label = "OEM Hi-Res (Bit $bitIndex)",
+                    hz = 768_000 + bitIndex,
+                    label = "Vendor Bit $bitIndex (0x${singleBit.toUInt().toString(16).uppercase().padStart(4, '0')})",
                     isExtendedOemBit = true
                 )
             )

@@ -131,6 +131,12 @@ class CodecLockViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleStrictHighestFidelity(enabled: Boolean) {
+        if (enabled && !inspector.hasBluetoothConnectPermission()) {
+            _uiState.update {
+                it.copy(statusBanner = "Grant Bluetooth permission before arming Strict Fidelity Lock")
+            }
+            return
+        }
         locker.setStrictLockEnabled(enabled)
         if (enabled) {
             CodecWatchdogService.start(appContext)
@@ -138,7 +144,7 @@ class CodecLockViewModel(application: Application) : AndroidViewModel(applicatio
                 val res = locker.enforceHighestFidelity()
                 res.onSuccess { target ->
                     _uiState.update {
-                        it.copy(statusBanner = "Locked ${target.displayName} at ${target.sampleRate.label} / ${target.bitsPerSample.label} / ${target.targetBitrateKbps} kbps")
+                        it.copy(statusBanner = "Locked ${target.displayName} at ${target.sampleRate.label} (${target.sampleRate.hexMask}) / ${target.bitsPerSample.label} / ${target.targetBitrateKbps} kbps")
                     }
                 }.onFailure { err ->
                     _uiState.update {

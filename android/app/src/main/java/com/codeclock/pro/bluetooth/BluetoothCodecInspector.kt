@@ -371,7 +371,11 @@ class BluetoothCodecInspector(private val context: Context) {
             CodecFamily.APTX_HD -> Triple(0L, 576, "Constant 576 kbps")
             CodecFamily.L2HC -> Triple(selectablePrototype?.codecSpecific1 ?: 0L, 960, "Max 960 kbps")
             CodecFamily.LC3 -> Triple(selectablePrototype?.codecSpecific1 ?: 0L, 345, "High Quality LC3")
-            else -> Triple(selectablePrototype?.codecSpecific1 ?: 0L, family.typicalMaxBitrateKbps.coerceAtLeast(960), "Max Unthrottled")
+            else -> Triple(
+                selectablePrototype?.codecSpecific1 ?: 0L,
+                family.typicalMaxBitrateKbps,
+                if (family.typicalMaxBitrateKbps > 0) "Max ${family.typicalMaxBitrateKbps} kbps" else "Hardware Max"
+            )
         }
 
         return FidelityTarget(
@@ -421,7 +425,7 @@ class BluetoothCodecInspector(private val context: Context) {
             CodecFamily.APTX -> 384
             CodecFamily.AAC -> 256
             CodecFamily.SBC -> 328
-            else -> family.typicalMaxBitrateKbps.coerceAtLeast(960)
+            else -> family.typicalMaxBitrateKbps
         }
     }
 

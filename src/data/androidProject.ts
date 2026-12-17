@@ -1,10 +1,12 @@
 import settingsGradle from '../../android/settings.gradle.kts?raw';
 import rootBuildGradle from '../../android/build.gradle.kts?raw';
 import gradleProperties from '../../android/gradle.properties?raw';
+import gradleWrapperProps from '../../android/gradle/wrapper/gradle-wrapper.properties?raw';
 import appBuildGradle from '../../android/app/build.gradle.kts?raw';
 import proguardRules from '../../android/app/proguard-rules.pro?raw';
 import androidManifest from '../../android/app/src/main/AndroidManifest.xml?raw';
 import stringsXml from '../../android/app/src/main/res/values/strings.xml?raw';
+import buildApkWorkflow from '../../android/.github/workflows/build-debug-apk.yml?raw';
 import codecModelsKt from '../../android/app/src/main/java/com/codeclock/pro/model/CodecModels.kt?raw';
 import bluetoothCodecInspectorKt from '../../android/app/src/main/java/com/codeclock/pro/bluetooth/BluetoothCodecInspector.kt?raw';
 import strictCodecLockerKt from '../../android/app/src/main/java/com/codeclock/pro/lock/StrictCodecLocker.kt?raw';
@@ -129,6 +131,14 @@ export const ANDROID_PROJECT_FILES: AndroidSourceFile[] = [
     content: gradleProperties,
   },
   {
+    id: 'gradle-wrapper-props',
+    path: 'gradle/wrapper/gradle-wrapper.properties',
+    zipPath: 'CodecLockPro/gradle/wrapper/gradle-wrapper.properties',
+    layer: 'Gradle & Manifest',
+    summary: 'Pins Gradle 8.9 distribution required by Android Gradle Plugin 8.7.2.',
+    content: gradleWrapperProps,
+  },
+  {
     id: 'proguard',
     path: 'app/proguard-rules.pro',
     zipPath: 'CodecLockPro/app/proguard-rules.pro',
@@ -143,5 +153,13 @@ export const ANDROID_PROJECT_FILES: AndroidSourceFile[] = [
     layer: 'Gradle & Manifest',
     summary: 'Application string resources.',
     content: stringsXml,
+  },
+  {
+    id: 'build-apk-ci',
+    path: '.github/workflows/build-debug-apk.yml',
+    zipPath: 'CodecLockPro/.github/workflows/build-debug-apk.yml',
+    layer: 'Gradle & Manifest',
+    summary: 'GitHub Actions workflow that compiles app/build/outputs/apk/debug/app-debug.apk with JDK 17 and Gradle 8.9.',
+    content: buildApkWorkflow,
   },
 ];

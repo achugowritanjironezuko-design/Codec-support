@@ -3,15 +3,16 @@ package com.codeclock.pro.lock
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothCodecConfig
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.AttributionSource
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
+import android.os.IInterface
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.codeclock.pro.bluetooth.BluetoothCodecInspector
@@ -33,9 +34,10 @@ import kotlin.coroutines.resume
  * Privileged repository responsible for enforcing "Strictly Lock Highest Fidelity".
  *
  * Uses Shizuku [ShizukuBinderWrapper] around Android's system `IBluetoothA2dp` binder
- * (UID 2000 shell privileges hold `BLUETOOTH_PRIVILEGED`) or ADB-granted
- * `WRITE_SECURE_SETTINGS` + `BluetoothA2dp.setCodecConfigPreference` reflection to lock
- * sample rate, bit depth, stereo channel mode, and maximum bitrate without downsampling.
+ * (obtained via [SystemServiceHelper] or the A2DP proxy's underlying binder, with UID 2000
+ * `AttributionSource` support on Android 12–15) or ADB-granted `WRITE_SECURE_SETTINGS`
+ * + `BluetoothA2dp.setCodecConfigPreference` reflection to lock sample rate, bit depth,
+ * stereo channel mode, and maximum bitrate without downsampling.
  */
 class StrictCodecLocker(
     private val context: Context,
@@ -65,10 +67,6 @@ class StrictCodecLocker(
         )
     }
 
-    /**
-     * Allows power users to pin a specific codec family (e.g., force LDAC vs SSC) while still
-     * locking its maximum sample rate, bit depth, stereo mode, and max bitrate; pass null for auto-best.
-     */
     fun setPinnedCodecType(rawCodecType: Int?) {
         prefs.edit().apply {
             if (rawCodecType == null) remove(KEY_PINNED_CODEC_TYPE)
@@ -119,11 +117,6 @@ class StrictCodecLocker(
         }
     }
 
-    /**
-     * Scans the active connected headset, selects either the user-pinned codec (at max fidelity)
-     * or the highest-ranking codec discovered from `codecsLocalCapabilities` ∩ `codecsSelectableCapabilities`,
-     * and enforces the locked [BluetoothCodecConfig].
-     */
     suspend fun enforceHighestFidelity(): Result<FidelityTarget> = withContext(Dispatchers.IO) {
         val scan = inspector.scanActiveDevice()
         val headset = scan.headset
@@ -141,7 +134,6 @@ class StrictCodecLocker(
         val target = chosenCodec?.highestFidelityTarget ?: scan.bestAvailableTarget
             ?: return@withContext Result.failure(IllegalStateException("No selectable A2DP codec capabilities exposed"))
 
-        // Skip redundant re-writes if already locked at exact target parameters
         val active = scan.activeCodec
         if (active != null &&
             active.rawCodecType == target.rawCodecType &&
@@ -160,7 +152,6 @@ class StrictCodecLocker(
             PrivilegeMode.SHIZUKU_READY -> applyViaShizukuAndProxy(headset.address, config)
             PrivilegeMode.SECURE_SETTINGS_GRANTED -> applyViaSecureSettingsAndProxy(headset.address, config, target)
             PrivilegeMode.SHIZUKU_UNAUTHORIZED, PrivilegeMode.ADB_SETUP_REQUIRED -> {
-                // Attempt standard profile proxy call (works on select OEM ROMs with relaxed permissions)
                 applyViaProfileProxyOnly(headset.address, config)
             }
         }
@@ -168,7 +159,7 @@ class StrictCodecLocker(
         if (applied) {
             appendAudit(
                 eventType = "FIDELITY_LOCKED",
-                detail = "${target.displayName} · ${target.sampleRate.label} · ${target.bitsPerSample.label} · ${target.channelMode.label} · ${target.targetBitrateKbps} kbps (${privilege.label})",
+                detail = "${target.displayName} · ${target.sampleRate.label} (${target.sampleRate.hexMask}) · ${target.bitsPerSample.label} · ${target.channelMode.label} · ${target.targetBitrateKbps} kbps (${privilege.label})",
                 succeeded = true
             )
             Result.success(target)
@@ -180,10 +171,12 @@ class StrictCodecLocker(
     }
 
     /**
-     * Wraps the system `IBluetoothA2dp` (or `bluetooth_manager` -> A2dp binder) via [ShizukuBinderWrapper]
-     * so `setCodecConfigPreference` and `enableOptionalCodecs` execute with ADB shell privileges.
+     * Resolves the real `IBluetoothA2dp` binder (via [SystemServiceHelper] or by extracting the
+     * proxy's `mService` binder on Android 13–15 Mainline BT stacks), wraps it in [ShizukuBinderWrapper]
+     * so IPC executes as UID 2000 (`com.android.shell`), and dispatches both 2-arg (API 29–30)
+     * and 3-arg `AttributionSource` (API 31–35) `setCodecConfigPreference` calls.
      */
-    @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "MissingPermission")
     private suspend fun applyViaShizukuAndProxy(
         deviceAddress: String,
         config: BluetoothCodecConfig
@@ -196,56 +189,154 @@ class StrictCodecLocker(
             return false
         }
 
-        // 1. Direct Shizuku Binder invocation against IBluetoothA2dp
-        val binderSuccess = try {
-            val rawBinder: IBinder? = SystemServiceHelper.getSystemService("bluetooth_a2dp")
-            if (rawBinder != null) {
-                val wrapped = ShizukuBinderWrapper(rawBinder)
-                val stubClass = Class.forName("android.bluetooth.IBluetoothA2dp\$Stub")
-                val asInterface = stubClass.getMethod("asInterface", IBinder::class.java)
-                val iBluetoothA2dp = asInterface.invoke(null, wrapped)
+        val proxyBinder = extractA2dpServiceBinder()
+        val rawBinder: IBinder? = proxyBinder ?: runCatching {
+            SystemServiceHelper.getSystemService("bluetooth_a2dp")
+        }.getOrNull()
 
-                // Enable optional HD codecs first (critical for aptX / LDAC / LHDC / SSC switches)
-                runCatching {
-                    val enableMethod = iBluetoothA2dp.javaClass.getMethod(
-                        "enableOptionalCodecs",
-                        BluetoothDevice::class.java
-                    )
-                    enableMethod.invoke(iBluetoothA2dp, device)
-                }
-
-                // Invoke setCodecConfigPreference(BluetoothDevice, BluetoothCodecConfig)
-                val setPrefMethod = iBluetoothA2dp.javaClass.methods.firstOrNull {
-                    it.name == "setCodecConfigPreference" && it.parameterTypes.size == 2
-                }
-                if (setPrefMethod != null) {
-                    setPrefMethod.invoke(iBluetoothA2dp, device, config)
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        } catch (_: Throwable) {
+        val binderSuccess = if (rawBinder != null) {
+            invokeShizukuWrappedA2dp(rawBinder, device, config)
+        } else {
             false
         }
 
         if (binderSuccess) return true
 
-        // 2. Fallback: Shizuku shell command invoking `cmd bluetooth_manager` / `settings` + proxy
-        val shellOk = runCatching {
-            val cmd = arrayOf(
-                "sh",
-                "-c",
-                "settings put secure bluetooth_a2dp_codec_priority_${config.codecType} 1000000"
-            )
-            val proc = Shizuku.newProcess(cmd, null, null)
-            proc.waitFor() == 0
-        }.getOrDefault(false)
+        val shellOk = runShizukuShellCommand(
+            "settings put secure bluetooth_a2dp_codec_priority_${config.codecType} 1000000"
+        )
 
         val proxyOk = applyViaProfileProxyOnly(deviceAddress, config)
         return shellOk || proxyOk
+    }
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+    private fun invokeShizukuWrappedA2dp(
+        rawBinder: IBinder,
+        device: BluetoothDevice,
+        config: BluetoothCodecConfig
+    ): Boolean {
+        return try {
+            val wrapped = ShizukuBinderWrapper(rawBinder)
+            val stubClass = Class.forName("android.bluetooth.IBluetoothA2dp\$Stub")
+            val asInterface = stubClass.getMethod("asInterface", IBinder::class.java)
+            val iBluetoothA2dp = asInterface.invoke(null, wrapped) ?: return false
+
+            val shellAttribution: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    AttributionSource.Builder(SHELL_UID)
+                        .setPackageName(SHELL_PACKAGE)
+                        .build()
+                }.getOrNull()
+            } else {
+                null
+            }
+
+            // Enable optional HD codecs first (handles aptX, LDAC, LHDC, SSC switches)
+            runCatching {
+                val enable31 = iBluetoothA2dp.javaClass.methods.firstOrNull {
+                    it.name == "enableOptionalCodecs" && it.parameterTypes.size == 2
+                }
+                val enable29 = iBluetoothA2dp.javaClass.methods.firstOrNull {
+                    it.name == "enableOptionalCodecs" && it.parameterTypes.size == 1
+                }
+                if (enable31 != null && shellAttribution != null) {
+                    enable31.invoke(iBluetoothA2dp, device, shellAttribution)
+                } else {
+                    enable29?.invoke(iBluetoothA2dp, device)
+                }
+            }
+
+            // Invoke setCodecConfigPreference for API 31–35 (3 params) or API 29–30 (2 params)
+            val setPref31 = iBluetoothA2dp.javaClass.methods.firstOrNull {
+                it.name == "setCodecConfigPreference" && it.parameterTypes.size == 3
+            }
+            val setPref29 = iBluetoothA2dp.javaClass.methods.firstOrNull {
+                it.name == "setCodecConfigPreference" && it.parameterTypes.size == 2
+            }
+
+            when {
+                setPref31 != null && shellAttribution != null -> {
+                    setPref31.invoke(iBluetoothA2dp, device, config, shellAttribution)
+                    true
+                }
+                setPref29 != null -> {
+                    setPref29.invoke(iBluetoothA2dp, device, config)
+                    true
+                }
+                else -> false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission", "DiscouragedPrivateApi")
+    private suspend fun extractA2dpServiceBinder(): IBinder? {
+        if (!inspector.hasBluetoothConnectPermission()) return null
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            ?: return null
+
+        return suspendCancellableCoroutine { continuation ->
+            var resumed = false
+            val listener = object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+                    val binder = if (proxy is BluetoothA2dp) {
+                        runCatching {
+                            val getService = BluetoothA2dp::class.java.getDeclaredMethod("getService")
+                            getService.isAccessible = true
+                            (getService.invoke(proxy) as? IInterface)?.asBinder()
+                        }.getOrNull() ?: runCatching {
+                            val field = BluetoothA2dp::class.java.getDeclaredField("mService")
+                            field.isAccessible = true
+                            (field.get(proxy) as? IInterface)?.asBinder()
+                        }.getOrNull()
+                    } else null
+
+                    try {
+                        adapter.closeProfileProxy(BluetoothProfile.A2DP, proxy)
+                    } catch (_: Throwable) {
+                    }
+
+                    if (!resumed && continuation.isActive) {
+                        resumed = true
+                        continuation.resume(binder)
+                    }
+                }
+
+                override fun onServiceDisconnected(profile: Int) {
+                    if (!resumed && continuation.isActive) {
+                        resumed = true
+                        continuation.resume(null)
+                    }
+                }
+            }
+
+            val bound = adapter.getProfileProxy(context, listener, BluetoothProfile.A2DP)
+            if (!bound && !resumed && continuation.isActive) {
+                resumed = true
+                continuation.resume(null)
+            }
+        }
+    }
+
+    private fun runShizukuShellCommand(command: String): Boolean {
+        return runCatching {
+            val newProcessMethod = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            newProcessMethod.isAccessible = true
+            val proc = newProcessMethod.invoke(
+                null,
+                arrayOf("sh", "-c", command),
+                null,
+                null
+            ) as? Process
+            proc?.waitFor() == 0
+        }.getOrDefault(false)
     }
 
     private suspend fun applyViaSecureSettingsAndProxy(
@@ -259,6 +350,8 @@ class StrictCodecLocker(
                 "bluetooth_a2dp_supports_optional_codecs_${deviceAddress.replace(":", "_")}",
                 1
             )
+        }
+        runCatching {
             Settings.Secure.putInt(
                 context.contentResolver,
                 "bluetooth_a2dp_codec_sample_rate",
@@ -372,6 +465,8 @@ class StrictCodecLocker(
         const val KEY_STRICT_LOCK = "strict_lock_highest_fidelity"
         const val KEY_PINNED_CODEC_TYPE = "pinned_codec_type"
         const val SHIZUKU_REQUEST_CODE = 4201
+        private const val SHELL_UID = 2000
+        private const val SHELL_PACKAGE = "com.android.shell"
         const val ADB_GRANT_COMMAND =
             "adb shell pm grant com.codeclock.pro android.permission.WRITE_SECURE_SETTINGS"
     }

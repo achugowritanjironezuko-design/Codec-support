@@ -69,19 +69,37 @@ class CodecWatchdogService : Service() {
             return START_NOT_STICKY
         }
 
+        if (!inspector.hasBluetoothConnectPermission()) {
+            locker.appendAudit(
+                eventType = "WATCHDOG_BLOCKED",
+                detail = "Grant BLUETOOTH_CONNECT before starting connectedDevice foreground service",
+                succeeded = false
+            )
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         val initialNotification = buildNotification(
             title = "CodecLock Pro Watchdog Active",
             body = "Scanning active Bluetooth A2DP sink for highest-fidelity lock..."
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                initialNotification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, initialNotification)
+        val foregroundOk = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    initialNotification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, initialNotification)
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!foregroundOk) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         startWatchdogLoop()

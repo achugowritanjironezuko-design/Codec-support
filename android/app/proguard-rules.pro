@@ -18,3 +18,5 @@
 -keepclassmembers class android.bluetooth.IBluetoothA2dp$Stub {
     public *;
 }
+-keep class android.content.AttributionSource { *; }
+-keep class android.content.AttributionSource$Builder { *; }

@@ -284,7 +284,12 @@ private fun ActiveHeadsetCard(state: CodecLockUiState) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
                             text = active.displayName,
                             style = MaterialTheme.typography.headlineSmall,
@@ -545,7 +550,7 @@ private fun DiscoveredCodecCard(
                 ) {
                     HorizontalDivider(color = HairlineStroke)
                     Text(
-                        text = "Raw Codec ID: ${codec.rawCodecType} · OEM Proprietary: ${if (codec.family.isProprietaryOem) "Yes" else "Standard"}",
+                        text = "Raw Codec ID: ${codec.rawCodecType} · Sample Mask: 0x${codec.combinedSampleRateMask.toUInt().toString(16).uppercase().padStart(4, '0')} · OEM: ${if (codec.family.isProprietaryOem) "Yes" else "Standard"}",
                         style = MaterialTheme.typography.labelMedium,
                         color = InkSecondary
                     )
