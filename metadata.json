@@ -1,0 +1,6 @@
+{
+  "name": "CodecLock Pro",
+  "description": "Universal Android Bluetooth codec capability scanner, Shizuku/ADB strict fidelity locker, and Jetpack Compose project studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
