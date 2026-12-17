@@ -21,3 +21,33 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+@keyframes watchdog-glow-halo {
+  0% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  25% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+  60% {
+    opacity: 0.65;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.1);
+  }
+}
+
+.watchdog-glow-pulse {
+  animation: watchdog-glow-halo 950ms cubic-bezier(0.16, 1, 0.3, 1) 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .watchdog-glow-pulse {
+    animation: none;
+    opacity: 0.8;
+  }
+}

@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Check,
   Copy,
+  Cpu,
   Download,
   Lock,
   Moon,
+  Pin,
   Radio,
   RefreshCw,
   Search,
@@ -20,6 +23,9 @@ import {
   SimAuditLog,
   SimPrivilegeMode,
 } from './components/AndroidDevicePreview';
+import { FrequencySpectrumCanvas } from './components/FrequencySpectrumCanvas';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { UsbInstallPanel } from './components/UsbInstallPanel';
 import { ANDROID_PROJECT_FILES, AndroidSourceFile } from './data/androidProject';
 import {
   CodecCapabilitySpec,
@@ -56,6 +62,9 @@ export default function App() {
   const [activeBits, setActiveBits] = useState<number>(24);
   const [activeBitrateKbps, setActiveBitrateKbps] = useState<number>(990);
   const [watchdogInterventions, setWatchdogInterventions] = useState<number>(0);
+  const [reassertPulseKey, setReassertPulseKey] = useState<number>(0);
+  const [isReassertingPulse, setIsReassertingPulse] = useState<boolean>(false);
+  const pulseTimeoutRef = useRef<number | null>(null);
 
   const [auditLogs, setAuditLogs] = useState<SimAuditLog[]>([
     {
@@ -77,6 +86,34 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
+
+  useEffect(() => {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (hash) {
+      window.setTimeout(() => {
+        document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth' });
+      }, 120);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimeoutRef.current !== null) {
+        window.clearTimeout(pulseTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const triggerWatchdogPulse = () => {
+    if (pulseTimeoutRef.current !== null) {
+      window.clearTimeout(pulseTimeoutRef.current);
+    }
+    setReassertPulseKey((k) => k + 1);
+    setIsReassertingPulse(true);
+    pulseTimeoutRef.current = window.setTimeout(() => {
+      setIsReassertingPulse(false);
+    }, 1900);
+  };
 
   const currentProfile: HardwareProfile = useMemo(
     () =>
@@ -257,6 +294,7 @@ export default function App() {
           privilegeMode,
           'WATCHDOG_REASSERTED'
         );
+        triggerWatchdogPulse();
       }, 420);
     } else if (fallback) {
       setActiveCodecType(fallback.rawCodecType);
@@ -364,7 +402,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-[#0A0D12] dark:text-slate-100">
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#0A0D12]/95">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-3.5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 py-3 sm:px-6">
           {/* Zone 1: Single-line Brand Wordmark */}
           <a
             href="#simulator"
@@ -379,19 +417,19 @@ export default function App() {
               href="#simulator"
               className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white"
             >
-              Simulator
+              Monitor
             </a>
             <a
               href="#matrix"
               className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white"
             >
-              Capability Matrix
+              Capabilities
             </a>
             <a
               href="#source"
               className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white"
             >
-              Android Source
+              APK &amp; Source
             </a>
             <a
               href="#shizuku"
@@ -403,74 +441,25 @@ export default function App() {
 
           {/* Zone 3: 1 Primary CTA */}
           <div className="shrink-0">
-            <button
-              type="button"
-              onClick={handleExportProject}
-              className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-            >
-              {exportSuccess ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              <span>{exportSuccess ? 'Exported ZIP' : 'Export Android Project'}</span>
-            </button>
+            <PWAInstallButton
+              onFallbackAction={() => {
+                document.getElementById('usb-install')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+            />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-12 px-6 py-8">
-        {/* Hero & Hardware Workbench Controls */}
-        <section className="space-y-6">
-          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div className="max-w-2xl space-y-2">
-              <p className="text-sm font-medium text-blue-600 dark:text-blue-400">
-                Native Kotlin &amp; Jetpack Compose · Android 10–15 (API 29–35)
-              </p>
-              <h1 className="text-balance text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-                Universal Bluetooth Codec Discovery &amp; Strict Fidelity Locking
-              </h1>
-              <p className="text-base leading-relaxed text-slate-600 dark:text-slate-400">
-                Dynamically inspects <code className="text-sm">BluetoothCodecStatus</code>{' '}
-                (<code className="text-sm">codecsLocalCapabilities</code> and{' '}
-                <code className="text-sm">codecsSelectableCapabilities</code>) across every Android OEM
-                stack and unlocks the highest hardware-supported sample rate bitmask—from{' '}
-                <span className="font-mono text-sm">44.1 kHz</span> and{' '}
-                <span className="font-mono text-sm">192 kHz</span> up to{' '}
-                <span className="font-mono text-sm">768 kHz+</span>—alongside maximum bit depth,
-                stereo channel mode, and maximum bitrate via Shizuku Binder IPC and a foreground
-                watchdog service.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-[#121720] dark:text-slate-200 dark:hover:bg-[#19202B]"
-              >
-                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                <span>{darkMode ? 'Light Theme' : 'Dark Theme'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleRescan}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-[#121720] dark:text-slate-200 dark:hover:bg-[#19202B]"
-              >
-                <RefreshCw className="h-4 w-4" />
-                <span>Rescan Capabilities</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Hardware Profile & Privilege Toolbar */}
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#121720] lg:grid-cols-12">
-            <div className="space-y-1.5 lg:col-span-6">
+      <main className="mx-auto max-w-7xl space-y-8 px-4 py-5 pb-24 sm:px-6 sm:py-7 md:pb-8">
+        {/* Compact Hardware Control Strip */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#121720]">
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-end">
+            <div className="space-y-1.5 lg:col-span-5">
               <label
                 htmlFor="hardware-profile"
                 className="block text-xs font-medium text-slate-500 dark:text-slate-400"
               >
-                Simulated Phone &amp; Connected Headset Hardware Profile
+                Connected Device &amp; Headset Profile
               </label>
               <select
                 id="hardware-profile"
@@ -480,7 +469,7 @@ export default function App() {
               >
                 {HARDWARE_PROFILES.map((profile) => (
                   <option key={profile.id} value={profile.id}>
-                    {profile.phoneModel} ({profile.phoneBrand}) + {profile.headsetModel}
+                    {profile.phoneModel} + {profile.headsetModel}
                   </option>
                 ))}
               </select>
@@ -527,14 +516,30 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-end lg:col-span-2">
+            <div className="flex flex-wrap items-end gap-2 lg:col-span-3">
               <button
                 type="button"
                 onClick={handleSimulateDownsample}
-                className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-400"
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-400 whitespace-nowrap"
               >
                 <Zap className="h-3.5 w-3.5" />
-                <span>Simulate RF Drift</span>
+                <span>Test Drift Lock</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRescan}
+                aria-label="Rescan capabilities"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-[#19202B] dark:text-slate-200 dark:hover:bg-[#222B3A]"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                aria-label="Toggle color theme"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-[#19202B] dark:text-slate-200 dark:hover:bg-[#222B3A]"
+              >
+                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
             </div>
           </div>
@@ -555,15 +560,26 @@ export default function App() {
                     <span className="font-mono">{currentProfile.btAddress}</span>
                   </p>
                 </div>
-                <span
-                  className={`font-mono text-xs font-semibold ${
-                    isMaxFidelity
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {isMaxFidelity ? 'Locked at Max Fidelity' : 'Sub-Optimal / Throttled'}
-                </span>
+                <div className="relative shrink-0">
+                  {isMaxFidelity && isReassertingPulse && (
+                    <span
+                      key={reassertPulseKey}
+                      aria-hidden="true"
+                      className="watchdog-glow-pulse pointer-events-none absolute -inset-1.5 rounded-lg bg-emerald-400/35 blur-md"
+                    />
+                  )}
+                  <span
+                    className={`relative inline-flex items-center rounded-lg border px-3 py-1 font-mono text-xs font-semibold transition-all duration-200 ${
+                      isMaxFidelity
+                        ? isReassertingPulse
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-700 shadow-[0_0_22px_rgba(16,185,129,0.55)] dark:text-emerald-300'
+                          : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {isMaxFidelity ? 'Locked at Max Fidelity' : 'Sub-Optimal / Throttled'}
+                  </span>
+                </div>
               </div>
 
               <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -595,6 +611,15 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              <FrequencySpectrumCanvas
+                codecName={activeCodec?.systemName ?? 'No Active Codec'}
+                sampleRateHz={activeRateHz}
+                bitsPerSample={activeBits}
+                bitrateKbps={activeBitrateKbps}
+                isMaxFidelity={isMaxFidelity}
+                isReassertingPulse={isReassertingPulse}
+              />
 
               <div className="mt-6 flex flex-col justify-between gap-4 border-t border-slate-200 pt-5 sm:flex-row sm:items-center dark:border-slate-800">
                 <div className="space-y-1">
@@ -669,11 +694,11 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right: Interactive Jetpack Compose Android Preview */}
-          <div className="flex flex-col items-center lg:col-span-5">
+          {/* Right: Interactive Jetpack Compose Android Preview (Desktop) */}
+          <div className="hidden flex-col items-center lg:col-span-5 lg:flex">
             <div className="mb-3 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
               <Smartphone className="h-4 w-4" />
-              <span>Interactive Jetpack Compose Screen Preview (CodecLockScreen.kt)</span>
+              <span>Android Compose Layout (CodecLockScreen.kt)</span>
             </div>
             <AndroidDevicePreview
               headsetModel={currentProfile.headsetModel}
@@ -688,6 +713,8 @@ export default function App() {
               codecs={discoveredCodecs}
               bestTarget={bestAvailableTarget}
               auditLogs={auditLogs}
+              reassertPulseKey={reassertPulseKey}
+              isReassertingPulse={isReassertingPulse}
               onToggleStrictLock={handleToggleStrictLock}
               onPinCodec={handlePinCodec}
               onRescan={handleRescan}
@@ -757,7 +784,8 @@ export default function App() {
                   <th className="px-3 py-3">Max Sample Rate</th>
                   <th className="px-3 py-3">Bit Depth</th>
                   <th className="px-3 py-3 text-right">Max Bitrate</th>
-                  <th className="pl-3 py-3 text-right">Fidelity Score</th>
+                  <th className="px-3 py-3 text-right">Fidelity Score</th>
+                  <th className="pl-3 py-3 text-right">Lock Target</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -824,8 +852,40 @@ export default function App() {
                       <td className="px-3 py-3 text-right font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300">
                         {codec.maxBitrateKbps} kbps
                       </td>
-                      <td className="pl-3 py-3 text-right font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
+                      <td className="px-3 py-3 text-right font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
                         {codec.fidelityScore}
+                      </td>
+                      <td className="pl-3 py-3 text-right">
+                        {codec.isSelectableBothSides ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePinCodec(
+                                pinnedCodecType === codec.rawCodecType
+                                  ? null
+                                  : codec.rawCodecType
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                              pinnedCodecType === codec.rawCodecType
+                                ? 'border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                                : isTarget
+                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                  : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-[#19202B]'
+                            }`}
+                          >
+                            <Pin className="h-3 w-3" />
+                            <span>
+                              {pinnedCodecType === codec.rawCodecType
+                                ? 'Pinned'
+                                : isTarget
+                                  ? 'Auto Best'
+                                  : 'Pin'}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="font-mono text-xs text-slate-400">—</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -835,32 +895,48 @@ export default function App() {
           </div>
         </section>
 
-        {/* Section 3: Native Kotlin & Jetpack Compose Project Explorer */}
+        {/* Section 3: Native Kotlin Project & APK Build */}
         <section
           id="source"
           className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#121720]"
         >
-          <div className="flex flex-col justify-between gap-4 border-b border-slate-200 p-6 sm:flex-row sm:items-center dark:border-slate-800">
+          <div className="flex flex-col justify-between gap-4 border-b border-slate-200 p-6 lg:flex-row lg:items-center dark:border-slate-800">
             <div>
               <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                Native Android Project Source ({ANDROID_PROJECT_FILES.length} Files)
+                Native Android APK Build &amp; Kotlin Source ({ANDROID_PROJECT_FILES.length} Files)
               </h2>
               <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-                Complete Kotlin, Jetpack Compose, Shizuku Binder IPC, and Gradle build files ready
-                for Android Studio Ladybug / Koala.
+                Compile <code>app-debug.apk</code> in Android Studio or via the included GitHub Actions
+                workflow (<code>.github/workflows/build-debug-apk.yml</code>) for system-level
+                Bluetooth A2DP locking.
               </p>
             </div>
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={sourceSearch}
-                onChange={(e) => setSourceSearch(e.target.value)}
-                placeholder="Filter Kotlin / Gradle files..."
-                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-[#0A0D12] dark:text-slate-100"
-              />
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="relative w-full sm:w-56">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={sourceSearch}
+                  onChange={(e) => setSourceSearch(e.target.value)}
+                  placeholder="Filter Kotlin / Gradle..."
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-[#0A0D12] dark:text-slate-100"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleExportProject}
+                className="inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-blue-600 px-3.5 text-xs font-medium text-white transition-colors hover:bg-blue-500"
+              >
+                {exportSuccess ? <Check className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+                <span>{exportSuccess ? 'Downloaded Source ZIP' : 'Download Android Studio Source (.zip)'}</span>
+              </button>
             </div>
           </div>
+
+          <UsbInstallPanel
+            onDownloadZip={handleExportProject}
+            exportSuccess={exportSuccess}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-12">
             <div className="max-h-[540px] divide-y divide-slate-100 overflow-y-auto border-b border-slate-200 lg:col-span-4 lg:border-b-0 lg:border-r dark:divide-slate-800/80 dark:border-slate-800">
@@ -989,6 +1065,43 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      {/* Mobile App Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile sections"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden dark:border-slate-800 dark:bg-[#0A0D12]/95"
+      >
+        <div className="grid grid-cols-4">
+          <a
+            href="#simulator"
+            className="flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+          >
+            <Activity className="h-4 w-4" />
+            <span>Monitor</span>
+          </a>
+          <a
+            href="#matrix"
+            className="flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+          >
+            <Cpu className="h-4 w-4" />
+            <span>Codecs</span>
+          </a>
+          <a
+            href="#source"
+            className="flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+          >
+            <Download className="h-4 w-4" />
+            <span>APK Build</span>
+          </a>
+          <a
+            href="#shizuku"
+            className="flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span>Setup</span>
+          </a>
+        </div>
+      </nav>
     </div>
   );
 }

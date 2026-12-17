@@ -31,6 +31,7 @@ data class CodecLockUiState(
     val pinnedCodecType: Int? = null,
     val privilegeMode: PrivilegeMode = PrivilegeMode.ADB_SETUP_REQUIRED,
     val watchdogStatus: WatchdogStatus = WatchdogStatus.INACTIVE,
+    val watchdogReassertionCount: Int = 0,
     val auditLog: List<LockAuditEntry> = emptyList(),
     val statusBanner: String? = null
 )
@@ -85,8 +86,26 @@ class CodecLockViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
+            var lastHandledTimestamp = 0L
             locker.auditLog.collect { logs ->
-                _uiState.update { it.copy(auditLog = logs) }
+                val latest = logs.firstOrNull()
+                val reasserted = latest != null &&
+                    latest.timestampMillis > lastHandledTimestamp &&
+                    latest.succeeded &&
+                    latest.eventType == "FIDELITY_LOCKED"
+                if (latest != null) {
+                    lastHandledTimestamp = latest.timestampMillis
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        auditLog = logs,
+                        watchdogReassertionCount = if (reasserted) {
+                            state.watchdogReassertionCount + 1
+                        } else {
+                            state.watchdogReassertionCount
+                        }
+                    )
+                }
             }
         }
 

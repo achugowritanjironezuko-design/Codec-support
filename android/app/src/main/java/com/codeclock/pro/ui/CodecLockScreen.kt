@@ -2,6 +2,9 @@ package com.codeclock.pro.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,13 +48,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -241,6 +251,27 @@ private fun ActiveHeadsetCard(state: CodecLockUiState) {
     val headset = scan?.headset
     val active = scan?.activeCodec
 
+    val pulseAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val pulseScale = remember { androidx.compose.animation.core.Animatable(1f) }
+
+    androidx.compose.runtime.LaunchedEffect(state.watchdogReassertionCount) {
+        if (state.watchdogReassertionCount > 0) {
+            repeat(2) {
+                pulseAlpha.snapTo(0.85f)
+                pulseScale.snapTo(1.0f)
+                pulseScale.animateTo(
+                    targetValue = 1.08f,
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 360)
+                )
+                pulseAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 540)
+                )
+                pulseScale.snapTo(1.0f)
+            }
+        }
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = StudioSurface),
         border = BorderStroke(1.dp, HairlineStroke),
@@ -301,12 +332,40 @@ private fun ActiveHeadsetCard(state: CodecLockUiState) {
                             color = InkSecondary
                         )
                     }
-                    Text(
-                        text = if (active.isMaximumFidelity) "Max Fidelity" else "Sub-Optimal",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (active.isMaximumFidelity) EmeraldLock else AmberDrift
-                    )
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = pulseScale.value
+                                scaleY = pulseScale.value
+                            }
+                            .background(
+                                color = EmeraldLock.copy(alpha = pulseAlpha.value * 0.25f),
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (active.isMaximumFidelity) {
+                                    EmeraldLock.copy(alpha = 0.35f + pulseAlpha.value * 0.65f)
+                                } else {
+                                    AmberDrift.copy(alpha = 0.4f)
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (active.isMaximumFidelity) "Locked at Max Fidelity" else "Sub-Optimal",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (active.isMaximumFidelity) EmeraldLock else AmberDrift
+                        )
+                    }
                 }
+                SpectrumAnalyzerCanvas(
+                    sampleRateHz = active.sampleRateHz,
+                    bitsPerSample = active.bitsPerSample,
+                    bitrateKbps = active.estimatedBitrateKbps,
+                    isMaxFidelity = active.isMaximumFidelity
+                )
             } else {
                 Text(
                     text = if (state.isBluetoothEnabled) {
@@ -316,6 +375,113 @@ private fun ActiveHeadsetCard(state: CodecLockUiState) {
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpectrumAnalyzerCanvas(
+    sampleRateHz: Int,
+    bitsPerSample: Int,
+    bitrateKbps: Int,
+    isMaxFidelity: Boolean
+) {
+    var phaseSeconds by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        val startNanos = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { frameNanos ->
+                phaseSeconds = (frameNanos - startNanos) / 1_000_000_000f
+            }
+        }
+    }
+
+    val nyquistKhz = sampleRateHz / 2000.0
+    val dynamicRangeDb = (6.02 * bitsPerSample + 1.76)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Spectrum Analyzer",
+                style = MaterialTheme.typography.labelMedium,
+                color = InkSecondary
+            )
+            Text(
+                text = "Nyquist ${"%.1f".format(nyquistKhz)} kHz · ${"%.1f".format(dynamicRangeDb)} dB",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isMaxFidelity) EmeraldLock else AmberDrift
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+                .background(ObsidianCanvas, RoundedCornerShape(10.dp))
+                .border(1.dp, HairlineStroke, RoundedCornerShape(10.dp))
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            val barCount = 32
+            val minLog = kotlin.math.log10(20.0)
+            val maxAxisHz = kotlin.math.max(96_000.0, (sampleRateHz / 2.0) * 1.15)
+            val maxLog = kotlin.math.log10(maxAxisHz)
+            val nyquistHz = sampleRateHz / 2.0
+            val floorDb = -(6.02 * bitsPerSample + 1.76)
+            val minDb = -196.0
+            val bitrateFactor = (bitrateKbps / 990.0).coerceIn(0.25, 1.0)
+
+            val floorY = (((0.0 - floorDb.coerceIn(minDb, 0.0)) / (0.0 - minDb)) * size.height).toFloat()
+            drawLine(
+                color = (if (isMaxFidelity) EmeraldLock else AmberDrift).copy(alpha = 0.6f),
+                start = Offset(0f, floorY),
+                end = Offset(size.width, floorY),
+                strokeWidth = 1.5f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            )
+
+            val nyqX = (((kotlin.math.log10(nyquistHz.coerceIn(20.0, maxAxisHz)) - minLog) / (maxLog - minLog)) * size.width).toFloat()
+            drawLine(
+                color = CobaltAccent.copy(alpha = 0.8f),
+                start = Offset(nyqX, 0f),
+                end = Offset(nyqX, size.height),
+                strokeWidth = 1.5f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
+            )
+
+            val stepW = size.width / barCount
+            val barW = (stepW - 2f).coerceAtLeast(2f)
+
+            for (i in 0 until barCount) {
+                val t = (i + 0.5) / barCount
+                val binHz = Math.pow(10.0, minLog + t * (maxLog - minLog))
+                val harmonic =
+                    0.5 +
+                        0.28 * kotlin.math.sin(phaseSeconds * 3.1 + i * 0.45) +
+                        0.15 * kotlin.math.cos(phaseSeconds * 5.2 - i * 0.7)
+                val slopeDb = if (binHz < 160.0) -8.0 else -8.0 - kotlin.math.log2(binHz / 160.0) * 4.5
+                var targetDb = slopeDb - (1.0 - harmonic) * 28.0 - (1.0 - bitrateFactor) * 14.0
+                if (binHz > nyquistHz * 0.92) {
+                    val ratio = binHz / nyquistHz.coerceAtLeast(1.0)
+                    targetDb -= kotlin.math.min(165.0, Math.pow((ratio - 0.92).coerceAtLeast(0.0) * 18.0, 1.8) * 18.0)
+                }
+                targetDb = targetDb.coerceIn(floorDb, -3.0)
+                val norm = ((targetDb - minDb) / (0.0 - minDb)).toFloat()
+                val barH = (norm * size.height).coerceAtLeast(2f)
+                val barColor = when {
+                    binHz > nyquistHz -> InkSecondary.copy(alpha = 0.25f)
+                    binHz > 20_000.0 && isMaxFidelity -> EmeraldLock
+                    !isMaxFidelity -> AmberDrift
+                    else -> CobaltAccent
+                }
+                drawRect(
+                    color = barColor,
+                    topLeft = Offset(i * stepW + 1f, size.height - barH),
+                    size = Size(barW, barH)
                 )
             }
         }

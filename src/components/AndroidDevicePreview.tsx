@@ -39,6 +39,8 @@ interface AndroidDevicePreviewProps {
   codecs: IntersectedCodec[];
   bestTarget: IntersectedCodec | null;
   auditLogs: SimAuditLog[];
+  reassertPulseKey?: number;
+  isReassertingPulse?: boolean;
   onToggleStrictLock: (next: boolean) => void;
   onPinCodec: (rawType: number | null) => void;
   onRescan: () => void;
@@ -58,6 +60,8 @@ export const AndroidDevicePreview: React.FC<AndroidDevicePreviewProps> = ({
   codecs,
   bestTarget,
   auditLogs,
+  reassertPulseKey = 0,
+  isReassertingPulse = false,
   onToggleStrictLock,
   onPinCodec,
   onRescan,
@@ -120,13 +124,26 @@ export const AndroidDevicePreview: React.FC<AndroidDevicePreviewProps> = ({
                     {activeBits}-bit · Stereo · {activeBitrateKbps} kbps
                   </div>
                 </div>
-                <span
-                  className={`shrink-0 font-mono text-[11px] ${
-                    isMaxFidelity ? 'text-emerald-400' : 'text-amber-400'
-                  }`}
-                >
-                  {isMaxFidelity ? 'Max Fidelity' : 'Sub-Optimal'}
-                </span>
+                <div className="relative shrink-0">
+                  {isMaxFidelity && isReassertingPulse && (
+                    <span
+                      key={reassertPulseKey}
+                      aria-hidden="true"
+                      className="watchdog-glow-pulse pointer-events-none absolute -inset-1 rounded-md bg-emerald-400/35 blur-[5px]"
+                    />
+                  )}
+                  <span
+                    className={`relative inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                      isMaxFidelity
+                        ? isReassertingPulse
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.5)]'
+                          : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-400'
+                        : 'border-amber-500/35 bg-amber-500/10 text-amber-400'
+                    }`}
+                  >
+                    {isMaxFidelity ? 'Locked at Max Fidelity' : 'Sub-Optimal'}
+                  </span>
+                </div>
               </div>
             </div>
           )}

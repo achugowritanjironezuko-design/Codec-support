@@ -6,6 +6,10 @@ import appBuildGradle from '../../android/app/build.gradle.kts?raw';
 import proguardRules from '../../android/app/proguard-rules.pro?raw';
 import androidManifest from '../../android/app/src/main/AndroidManifest.xml?raw';
 import stringsXml from '../../android/app/src/main/res/values/strings.xml?raw';
+import icLauncherBg from '../../android/app/src/main/res/drawable/ic_launcher_background.xml?raw';
+import icLauncherFg from '../../android/app/src/main/res/drawable/ic_launcher_foreground.xml?raw';
+import icLauncherXml from '../../android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml?raw';
+import icLauncherRoundXml from '../../android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml?raw';
 import buildApkWorkflow from '../../android/.github/workflows/build-debug-apk.yml?raw';
 import codecModelsKt from '../../android/app/src/main/java/com/codeclock/pro/model/CodecModels.kt?raw';
 import bluetoothCodecInspectorKt from '../../android/app/src/main/java/com/codeclock/pro/bluetooth/BluetoothCodecInspector.kt?raw';
@@ -153,6 +157,38 @@ export const ANDROID_PROJECT_FILES: AndroidSourceFile[] = [
     layer: 'Gradle & Manifest',
     summary: 'Application string resources.',
     content: stringsXml,
+  },
+  {
+    id: 'ic-bg',
+    path: 'app/src/main/res/drawable/ic_launcher_background.xml',
+    zipPath: 'CodecLockPro/app/src/main/res/drawable/ic_launcher_background.xml',
+    layer: 'Gradle & Manifest',
+    summary: 'Adaptive launcher icon background vector.',
+    content: icLauncherBg,
+  },
+  {
+    id: 'ic-fg',
+    path: 'app/src/main/res/drawable/ic_launcher_foreground.xml',
+    zipPath: 'CodecLockPro/app/src/main/res/drawable/ic_launcher_foreground.xml',
+    layer: 'Gradle & Manifest',
+    summary: 'Adaptive launcher icon foreground lock & spectrum bars vector.',
+    content: icLauncherFg,
+  },
+  {
+    id: 'ic-anydpi',
+    path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+    zipPath: 'CodecLockPro/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+    layer: 'Gradle & Manifest',
+    summary: 'Android adaptive launcher icon definition.',
+    content: icLauncherXml,
+  },
+  {
+    id: 'ic-anydpi-round',
+    path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
+    zipPath: 'CodecLockPro/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
+    layer: 'Gradle & Manifest',
+    summary: 'Android round adaptive launcher icon definition.',
+    content: icLauncherRoundXml,
   },
   {
     id: 'build-apk-ci',
